@@ -1,0 +1,8 @@
+[Unit]
+Description=Copia de seguridad de monitor.db (VM-Monitor)
+
+[Service]
+Type=oneshot
+User=osboxes
+WorkingDirectory=/home/osboxes/vm-monitor
+ExecStart=/home/osboxes/vm-monitor/venv/bin/python -m app.backup

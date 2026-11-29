@@ -17,3 +17,7 @@ RETENTION_DAYS = int(os.getenv("VM_MONITOR_RETENTION_DAYS", "7"))
 
 # Nivel de detalle del registro: DEBUG, INFO, WARNING o ERROR
 LOG_LEVEL = os.getenv("VM_MONITOR_LOG_LEVEL", "INFO").upper()
+
+# Copias de seguridad de monitor.db: carpeta de destino y cuántas se conservan
+BACKUP_DIR = Path(os.getenv("VM_MONITOR_BACKUP_DIR", BASE_DIR.parent / "vm-monitor-backups"))
+BACKUP_KEEP = int(os.getenv("VM_MONITOR_BACKUP_KEEP", "7"))
