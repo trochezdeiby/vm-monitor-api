@@ -14,3 +14,6 @@ API_KEY = os.getenv("VM_MONITOR_API_KEY", "")
 
 # Días que se conservan las mediciones antes de borrarlas automáticamente
 RETENTION_DAYS = int(os.getenv("VM_MONITOR_RETENTION_DAYS", "7"))
+
+# Nivel de detalle del registro: DEBUG, INFO, WARNING o ERROR
+LOG_LEVEL = os.getenv("VM_MONITOR_LOG_LEVEL", "INFO").upper()
