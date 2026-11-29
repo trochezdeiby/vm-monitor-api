@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from app.config import AUTO_INTERVAL_SECONDS, RETENTION_DAYS
 from app.database import init_db, purge_old, save_snapshot
 from app.metrics import collect_metrics
-from app.routers import alerts, snapshots, stats, system
+from app.routers import alerts, snapshots, stats, system, dashboard
 
 
 def record_and_purge() -> None:
@@ -46,3 +46,4 @@ app.include_router(system.router)
 app.include_router(snapshots.router)
 app.include_router(alerts.router)
 app.include_router(stats.router)
+app.include_router(dashboard.router)
