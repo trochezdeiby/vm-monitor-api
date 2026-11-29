@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VM-Monitor</title>
+<style>
+:root{--bg:#eef1f4;--panel:#fff;--ink:#1b2430;--mute:#5d6b7c;--line:#d5dce4;
+--cpu:#0f7b6c;--ram:#2f5fd0;--disk:#b0701a;--bad:#c23b22}
+@media (prefers-color-scheme:dark){:root{--bg:#10151c;--panel:#181f29;--ink:#e6ebf1;--mute:#93a1b3;--line:#2a3441;
+--cpu:#3fc2ad;--ram:#7ea1f2;--disk:#e0a24e;--bad:#ef7a63}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Segoe UI",sans-serif}
+header{padding:20px 24px 8px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}
+h1{margin:0;font-size:22px;font-weight:650;letter-spacing:-.01em}
+#status{color:var(--mute);font-size:13px}
+#status.err{color:var(--bad)}
+main{padding:8px 24px 32px;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
+section{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px}
+h2{margin:0 0 10px;font-size:15px;font-weight:600}
+.wide{grid-column:1/-1}
+.now{display:flex;gap:28px;flex-wrap:wrap}
+.now div{min-width:90px}
+.now b{display:block;font-size:30px;font-weight:600;font-variant-numeric:tabular-nums}
+.now span{color:var(--mute);font-size:13px}
+svg{width:100%;height:auto;display:block}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--mute);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--mute);font-size:13px}
+td.n,th.n{text-align:right}
+.scroll{overflow-x:auto}
+select{font:inherit;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:2px 6px}
+a:focus-visible,select:focus-visible{outline:2px solid var(--ram);outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <h1>VM-Monitor</h1>
+  <div id="status" role="status">Cargando…</div>
+</header>
+<main>
+  <section class="wide">
+    <h2>Ahora</h2>
+    <div class="now" id="now"></div>
+  </section>
+
+  <section class="wide">
+    <h2>Uso en el tiempo (últimas mediciones)</h2>
+    <svg id="chart" viewBox="0 0 800 260" role="img" aria-label="Gráfica de CPU, RAM y disco"></svg>
+    <div class="legend">
+      <span><i style="background:var(--cpu)"></i>CPU</span>
+      <span><i style="background:var(--ram)"></i>RAM</span>
+      <span><i style="background:var(--disk)"></i>Disco</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Resumen de las últimas
+      <select id="hours" aria-label="Horas del resumen">
+        <option value="1">1 hora</option><option value="6">6 horas</option>
+        <option value="24" selected>24 horas</option><option value="168">7 días</option>
+      </select></h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Recurso</th><th class="n">Promedio</th><th class="n">Máximo</th><th class="n">Mínimo</th></tr></thead>
+      <tbody id="stats"></tbody>
+    </table></div>
+    <div id="samples" style="color:var(--mute);font-size:13px;margin-top:8px"></div>
+  </section>
+
+  <section>
+    <h2>Procesos que más consumen</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Proceso</th><th class="n">PID</th><th class="n">CPU %</th><th class="n">RAM %</th></tr></thead>
+      <tbody id="procs"></tbody>
+    </table></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const get = async p => { const r = await fetch(p); if(!r.ok) throw new Error(p+" → "+r.status); return r.json(); };
+const fmt = v => (v==null ? "–" : Number(v).toFixed(1));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function drawChart(rows){
+  const W=800,H=260,L=36,R=10,T=10,B=24, svg=$("chart");
+  const css=getComputedStyle(document.documentElement);
+  const col=k=>css.getPropertyValue(k).trim(), line=col("--line"), mute=col("--mute");
+  let out="";
+  for(const g of [0,25,50,75,100]){
+    const y=T+(H-T-B)*(1-g/100);
+    out+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="${line}"/>`+
+         `<text x="${L-6}" y="${y+4}" text-anchor="end" font-size="11" fill="${mute}">${g}</text>`;
+  }
+  if(rows.length<2){ svg.innerHTML=out+`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="${mute}">Aún no hay suficientes mediciones</text>`; return; }
+  const x=i=>L+(W-L-R)*i/(rows.length-1), y=v=>T+(H-T-B)*(1-Math.min(100,Math.max(0,v))/100);
+  for(const [k,c] of [["cpu_percent","--cpu"],["ram_percent","--ram"],["disk_percent","--disk"]]){
+    const d=rows.map((r,i)=>`${i?"L":"M"}${x(i).toFixed(1)},${y(r[k]).toFixed(1)}`).join("");
+    out+=`<path d="${d}" fill="none" stroke="${col(c)}" stroke-width="2" stroke-linejoin="round"/>`;
+  }
+  const t=r=>new Date(r.created_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+  out+=`<text x="${L}" y="${H-6}" font-size="11" fill="${mute}">${t(rows[0])}</text>`+
+       `<text x="${W-R}" y="${H-6}" text-anchor="end" font-size="11" fill="${mute}">${t(rows[rows.length-1])}</text>`;
+  svg.innerHTML=out;
+}
+
+async function refresh(){
+  try{
+    const [snaps, load, procs, stats] = await Promise.all([
+      get("/snapshots?limit=60"), get("/system/load"),
+      get("/system/processes?limit=5"), get("/stats?hours="+$("hours").value)
+    ]);
+    const rows=[...snaps].sort((a,b)=>a.created_at<b.created_at?-1:1);
+    const last=rows[rows.length-1];
+    $("now").innerHTML = last
+      ? `<div><b>${fmt(last.cpu_percent)}%</b><span>CPU</span></div>
+         <div><b>${fmt(last.ram_percent)}%</b><span>RAM</span></div>
+         <div><b>${fmt(last.disk_percent)}%</b><span>Disco</span></div>
+         <div><b>${load.load_1m.toFixed(2)}</b><span>Carga 1 min (${load.cpu_cores} núcleo${load.cpu_cores>1?"s":""})</span></div>`
+      : `<span>Aún no hay mediciones guardadas.</span>`;
+    drawChart(rows);
+    $("stats").innerHTML=[["CPU","cpu"],["RAM","ram"],["Disco","disk"]].map(([n,k])=>
+      `<tr><td>${n}</td><td class="n">${fmt(stats[k].avg)}%</td><td class="n">${fmt(stats[k].max)}%</td><td class="n">${fmt(stats[k].min)}%</td></tr>`).join("");
+    $("samples").textContent = stats.samples+" mediciones en el periodo";
+    $("procs").innerHTML=procs.map(p=>
+      `<tr><td>${esc(p.name)}</td><td class="n">${p.pid}</td><td class="n">${fmt(p.cpu_percent)}</td><td class="n">${fmt(p.memory_percent)}</td></tr>`).join("");
+    $("status").className=""; $("status").textContent="Actualizado "+new Date().toLocaleTimeString();
+  }catch(e){
+    $("status").className="err"; $("status").textContent="No se pudo actualizar: "+e.message;
+  }
+}
+$("hours").addEventListener("change", refresh);
+refresh(); setInterval(refresh, 15000);
+</script>
+</body>
+</html>
