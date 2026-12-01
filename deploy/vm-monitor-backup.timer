@@ -1,0 +1,10 @@
+[Unit]
+Description=Copia de seguridad diaria de VM-Monitor
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+# Si la VM estaba apagada a esa hora, la copia se hace al encenderla
+Persistent=true
+
+[Install]
+WantedBy=timers.target
